@@ -1,0 +1,74 @@
+# MoT deployment: tailscaled (kernel mode) + the MoT inspector.
+#
+# MoT shares tailscaled's network namespace, so the nftables ruleset it
+# installs sees the tailscale interface and the forwarded packets, and the
+# NFQUEUE verdicts apply to the same traffic tailscaled routes.
+#
+# Before starting:
+#   1. cp .env.example .env and fill in TS_AUTHKEY (and MOT_ADMINS).
+#   2. Approve the advertised exit node in the Tailadmin console.
+#   3. Host kernel must allow forwarding (usually already enabled).
+
+name: mot
+
+services:
+  tailscale:
+    image: tailscale/tailscale:latest
+    hostname: mot-exit
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:?copy .env.example to .env and set TS_AUTHKEY}
+      TS_STATE_DIR: /var/lib/tailscale
+      # Kernel mode is required: MoT needs a real tailscale0 netdev that the
+      # nftables forward hook can match. Userspace networking would not work.
+      TS_USERSPACE: "false"
+      # Advertise this container as an exit node, then approve it in
+      # Tailadmin -> Machines -> ... -> "Provide exit node".
+      TS_EXTRA_ARGS: --advertise-exit-node
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    sysctls:
+      - net.ipv4.ip_forward=1
+      - net.ipv6.conf.all.forwarding=1
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      # Shared so the MoT container can reach tailscaled's LocalAPI socket.
+      - tailscale-run:/var/run/tailscale
+    ports:
+      # The web UI is served by the MoT container, which shares this network
+      # namespace, so the port must be published on tailscaled.
+      - "8080:8080"
+    restart: unless-stopped
+
+  mot:
+    build:
+      context: .
+      args:
+        VERSION: ${VERSION:-dev}
+    network_mode: service:tailscale
+    environment:
+      MOT_TS_SOCKET: /var/run/tailscale/tailscaled.sock
+      MOT_TS_IFACE: tailscale0
+      MOT_LISTEN: ":8080"
+      MOT_DATA_DIR: /data
+      # Comma-separated tailnet logins allowed to use the UI over the tailnet.
+      MOT_ADMINS: ${MOT_ADMINS:-}
+      # Optional token for access outside the tailnet.
+      MOT_TOKEN: ${MOT_TOKEN:-}
+      # Uncomment to override the DNS relay upstreams:
+      # MOT_DNS_UPSTREAM: 1.1.1.1,9.9.9.9
+    cap_add:
+      # Required to install the nftables ruleset and the NFQUEUE verdicts.
+      - NET_ADMIN
+      - NET_RAW
+    volumes:
+      - mot-data:/data
+      - tailscale-run:/var/run/tailscale
+    depends_on:
+      - tailscale
+    restart: unless-stopped
+
+volumes:
+  tailscale-state:
+  tailscale-run:
+  mot-data:

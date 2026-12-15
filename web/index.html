@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MoT · MITM over Tailscale</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="app.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="1" y="1" width="30" height="30" rx="8" class="brand-bg"/>
+        <circle cx="9" cy="16" r="3" class="brand-node"/>
+        <circle cx="23" cy="9" r="3" class="brand-node"/>
+        <circle cx="23" cy="23" r="3" class="brand-node"/>
+        <path d="M12 16h4m0 0l5-5m-5 5l5 5" class="brand-link"/>
+      </svg>
+      <div>
+        <div class="brand-name">MoT</div>
+        <div class="brand-sub">MITM over Tailscale</div>
+      </div>
+    </div>
+    <div id="exit-status" class="exit-status" aria-live="polite"></div>
+    <div class="topbar-spacer"></div>
+    <div class="add-machine">
+      <button id="add-btn" class="btn btn-primary" aria-haspopup="listbox" aria-expanded="false">
+        <svg viewBox="0 0 16 16" class="icon" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+        Add machine
+      </button>
+      <div id="add-popover" class="popover" hidden>
+        <input id="peer-search" class="input" type="search" placeholder="Search tailnet machines…" autocomplete="off" aria-label="Search tailnet machines">
+        <div id="peer-list" class="peer-list" role="listbox" aria-label="Tailnet machines"></div>
+      </div>
+    </div>
+    <button id="theme-btn" class="btn btn-ghost btn-icon" title="Toggle light/dark theme" aria-label="Toggle theme">
+      <svg viewBox="0 0 16 16" class="icon" aria-hidden="true"><circle cx="8" cy="8" r="3.2"/><path d="M8 1v1.6M8 13.4V15M1 8h1.6M13.4 8H15M3 3l1.1 1.1M11.9 11.9L13 13M3 13l1.1-1.1M11.9 4.1L13 3"/></svg>
+    </button>
+  </header>
+
+  <nav id="tabs" class="tabs" role="tablist" aria-label="Monitored machines"></nav>
+
+  <main id="view" class="view"></main>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <div id="modal" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h2 id="modal-title"></h2>
+      <p id="modal-body"></p>
+      <div class="modal-actions">
+        <button class="btn" data-modal="cancel">Cancel</button>
+        <button class="btn btn-danger" data-modal="ok">Confirm</button>
+      </div>
+    </div>
+  </div>
+  <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+</body>
+</html>

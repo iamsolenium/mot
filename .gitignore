@@ -1,0 +1,15 @@
+# Build artifacts
+/mot
+/bin/
+/dist/
+
+# Local runtime state (state.json, etc.)
+/data/
+
+# Logs and temp files
+*.log
+*.tmp
+*.swp
+
+# Environment files with secrets
+.env
