@@ -21,6 +21,12 @@ services:
       # Kernel mode is required: MoT needs a real tailscale0 netdev that the
       # nftables forward hook can match. Userspace networking would not work.
       TS_USERSPACE: "false"
+      # The image defaults to a socket in /tmp with a symlink at
+      # /var/run/tailscale/tailscaled.sock. The symlink is shared (it lives on
+      # the tailscale-run volume) but its target is not, so the MoT container
+      # sees a dangling link. Pin the socket to a real file on the shared
+      # volume so both containers can reach it.
+      TS_SOCKET: /var/run/tailscale/tailscaled.sock
       # Advertise this container as an exit node, then approve it in
       # Tailadmin -> Machines -> ... -> "Provide exit node".
       TS_EXTRA_ARGS: --advertise-exit-node
@@ -55,8 +61,13 @@ services:
       MOT_ADMINS: ${MOT_ADMINS:-}
       # Optional token for access outside the tailnet.
       MOT_TOKEN: ${MOT_TOKEN:-}
-      # Uncomment to override the DNS relay upstreams:
-      # MOT_DNS_UPSTREAM: 1.1.1.1,9.9.9.9
+      # DNS relay upstreams. Pinned so the relay never depends on Docker's
+      # embedded DNS (127.0.0.11): if that misbehaves, the whole resolution
+      # chain breaks (see docs/PROJECT_NOTES.md §11.1). Comma-separated
+      # list = round-robin with failover. NOTE: Quad9 (9.9.9.9) refuses all
+      # queries from this network (verified 2026-12-19), hence Cloudflare +
+      # Google here.
+      MOT_DNS_UPSTREAM: ${MOT_DNS_UPSTREAM:-1.1.1.1,8.8.8.8}
     cap_add:
       # Required to install the nftables ruleset and the NFQUEUE verdicts.
       - NET_ADMIN

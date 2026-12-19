@@ -37,22 +37,29 @@ func NewDNSRelay(upstreams []string, cache *DNSCache) (*DNSRelay, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &DNSRelay{cache: cache, origResolv: orig}
-	for _, u := range upstreams {
-		r.upstreams = append(r.upstreams, withPort(u))
+	return &DNSRelay{cache: cache, origResolv: orig, upstreams: resolveUpstreams(upstreams, orig)}, nil
+}
+
+// resolveUpstreams picks the relay's upstreams: the explicit list wins;
+// otherwise the nameservers from the original resolv.conf (loopback skipped,
+// so the relay never points at itself); otherwise a public fallback.
+func resolveUpstreams(explicit []string, orig []byte) []string {
+	var out []string
+	for _, u := range explicit {
+		out = append(out, withPort(u))
 	}
-	if len(r.upstreams) == 0 {
+	if len(out) == 0 {
 		for _, ns := range parseNameservers(orig) {
 			if ns == "127.0.0.1" || ns == "::1" {
 				continue
 			}
-			r.upstreams = append(r.upstreams, withPort(ns))
+			out = append(out, withPort(ns))
 		}
 	}
-	if len(r.upstreams) == 0 {
-		r.upstreams = []string{"1.1.1.1:53", "9.9.9.9:53"}
+	if len(out) == 0 {
+		out = []string{"1.1.1.1:53", "9.9.9.9:53"}
 	}
-	return r, nil
+	return out
 }
 
 func withPort(s string) string {

@@ -1,0 +1,49 @@
+# Test rig: a second tailnet machine that routes its traffic through the
+# MoT exit node (mot-exit). Used to verify that MoT records and can filter
+# the traffic of a real client.
+#
+# Needs a second auth key (Tailadmin -> Settings -> Keys) because Tailscale
+# auth keys are one-use. Put it in .env as TS_CLIENT_KEY, then:
+#
+#   docker compose -f docker-compose.client.yml up -d
+#   docker exec test-client curl -sS https://example.com
+#   docker exec test-client curl -sS https://blocked-domain.example
+#
+# Then check the MoT UI / /api/machines for the test-client flows.
+
+name: mot-test
+
+services:
+  test-client:
+    image: tailscale/tailscale:latest
+    hostname: test-client
+    environment:
+      TS_AUTHKEY: ${TS_CLIENT_KEY:?set TS_CLIENT_KEY in .env}
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: "false"
+      # Route through the MoT exit node once it is approved in Tailadmin.
+      # Reference the exit node by its Tailscale IP (100.105.225.79), NOT
+      # its hostname: tailscaled cannot resolve hostnames before it is
+      # connected to the tailnet (root cause of the 2026-12-18 incident,
+      # docs/PROJECT_NOTES.md §11.1). --accept-dns=true enables MagicDNS so
+      # tailscaled gets upstream resolvers; without it the client returns
+      # SERVFAIL ("no upstream resolvers set").
+      TS_EXTRA_ARGS: --exit-node=100.105.225.79 --exit-node-allow-lan-access --accept-dns=true
+      # Keep the container alive so we can exec curl in it.
+      TS_ENABLE_HEALTH_CHECK: "false"
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    sysctls:
+      - net.ipv4.ip_forward=1
+    volumes:
+      - test-client-state:/var/lib/tailscale
+    healthcheck:
+      test: ["CMD", "tailscale", "status"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  test-client-state:

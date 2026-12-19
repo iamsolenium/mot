@@ -299,6 +299,75 @@ func TestStatsAndFindings(t *testing.T) {
 	}
 }
 
+func TestParseNameservers(t *testing.T) {
+	conf := "# comment\nnameserver 127.0.0.11\nsearch local\nnameserver 9.9.9.9\n\n"
+	got := parseNameservers([]byte(conf))
+	if len(got) != 2 || got[0] != "127.0.0.11" || got[1] != "9.9.9.9" {
+		t.Fatalf("got %v", got)
+	}
+	if got := parseNameservers([]byte("nameserver 127.0.0.1\n")); len(got) != 1 {
+		t.Fatalf("got %v", got)
+	}
+}
+
+func TestResolveUpstreams(t *testing.T) {
+	// Explicit list wins and gets port 53 appended.
+	if got := resolveUpstreams([]string{"9.9.9.9"}, []byte("nameserver 127.0.0.11\n")); len(got) != 1 || got[0] != "9.9.9.9:53" {
+		t.Fatalf("explicit: %v", got)
+	}
+	if got := resolveUpstreams([]string{"9.9.9.9:5300"}, nil); len(got) != 1 || got[0] != "9.9.9.9:5300" {
+		t.Fatalf("explicit with port: %v", got)
+	}
+	// Fallback: resolv.conf nameservers, loopback skipped.
+	if got := resolveUpstreams(nil, []byte("nameserver 127.0.0.11\nsearch local\n")); len(got) != 1 || got[0] != "127.0.0.11:53" {
+		t.Fatalf("resolv.conf: %v", got)
+	}
+	// Loopback-only resolv.conf falls through to the public fallback.
+	if got := resolveUpstreams(nil, []byte("nameserver 127.0.0.1\n")); len(got) != 2 || got[0] != "1.1.1.1:53" {
+		t.Fatalf("loopback only: %v", got)
+	}
+	// Public fallback when nothing else is available.
+	if got := resolveUpstreams(nil, nil); len(got) != 2 || got[0] != "1.1.1.1:53" || got[1] != "9.9.9.9:53" {
+		t.Fatalf("fallback: %v", got)
+	}
+}
+
+func TestDNSRelayRotation(t *testing.T) {
+	r := &DNSRelay{upstreams: []string{"a:53", "b:53"}}
+	if r.upstream() != "a:53" {
+		t.Fatalf("first upstream: %s", r.upstream())
+	}
+	r.fail() // next=1
+	if r.upstream() != "b:53" {
+		t.Fatalf("after fail: %s", r.upstream())
+	}
+	r.fail() // next=2, wraps back to the first upstream
+	if r.upstream() != "a:53" {
+		t.Fatalf("wrap-around: %s", r.upstream())
+	}
+	r.fail() // next=3
+	if r.upstream() != "b:53" {
+		t.Fatalf("wrap-around again: %s", r.upstream())
+	}
+}
+
+func TestDNSLearn(t *testing.T) {
+	c := NewDNSCache()
+	r := &DNSRelay{cache: c}
+	r.learn(dnsResponse(t, "Tracker.Example.net.", [4]byte{1, 2, 3, 4}, dnsmessage.RCodeSuccess))
+	names := c.Lookup("", netip.MustParseAddr("1.2.3.4"))
+	if len(names) != 1 || names[0] != "tracker.example.net" {
+		t.Fatalf("learned names: %v", names)
+	}
+	// NX responses must not add entries.
+	r.learn(dnsResponse(t, "nope.invalid.", [4]byte{}, dnsmessage.RCodeNameError))
+	if names := c.Lookup("", netip.MustParseAddr("5.6.7.8")); len(names) != 0 {
+		t.Fatalf("NX learned: %v", names)
+	}
+	// Malformed input is a no-op.
+	r.learn([]byte("garbage"))
+}
+
 func TestNftRulesetSyntax(t *testing.T) {
 	rs := nftRuleset("tailscale0", 0)
 	for _, want := range []string{"queue num 0 bypass", "ct mark 1297022977 goto reject_conn", "@kill4"} {

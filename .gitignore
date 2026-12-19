@@ -11,5 +11,10 @@
 *.tmp
 *.swp
 
-# Environment files with secrets
+# Environment files with secrets (keep .env.example tracked)
 .env
+.env.*
+!.env.example
+
+# Internal notes — maintained locally, never published
+docs/PROJECT_NOTES.md
