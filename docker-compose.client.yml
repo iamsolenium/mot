@@ -6,10 +6,12 @@
 # auth keys are one-use. Put it in .env as TS_CLIENT_KEY, then:
 #
 #   docker compose -f docker-compose.client.yml up -d
-#   docker exec test-client curl -sS https://example.com
-#   docker exec test-client curl -sS https://blocked-domain.example
 #
-# Then check the MoT UI / /api/machines for the test-client flows.
+# A traffic-gen sidecar then generates continuous fake traffic toward the
+# domains listed in MOT_TRAFFIC_TARGETS, so MoT has a steady stream of
+# connections to record, attribute and filter. Configure the targets, the
+# delay between attempts and the on/off switch in .env (see MOT_TRAFFIC_*).
+# Watch the flows in the MoT UI (/api/machines) for the test-client machine.
 
 name: mot-test
 
@@ -44,6 +46,61 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+
+  # Generates continuous fake traffic toward the target domains so MoT has a
+  # steady stream of connections to record and filter. It shares test-client's
+  # network namespace, so every request leaves through the tailscale tunnel and
+  # the MoT exit node (and is therefore seen/attributed by MoT).
+  traffic-gen:
+    image: alpine:latest
+    network_mode: service:test-client
+    environment:
+      # Comma-separated list of domains to hit, e.g. "example.com,google.com".
+      MOT_TRAFFIC_TARGETS: ${MOT_TRAFFIC_TARGETS:-example.com}
+      # Seconds to wait between two connection attempts.
+      MOT_TRAFFIC_INTERVAL: ${MOT_TRAFFIC_INTERVAL:-30}
+      # Set to "false" to keep the container alive without generating traffic.
+      MOT_TRAFFIC_ENABLED: ${MOT_TRAFFIC_ENABLED:-true}
+      # DNS server used for lookups. Defaults to Tailscale MagicDNS, which is
+      # reachable because this container shares test-client's network namespace.
+      MOT_TRAFFIC_DNS: ${MOT_TRAFFIC_DNS:-100.100.100.100}
+    depends_on:
+      - test-client
+    restart: unless-stopped
+    # NOTE: every ${...} below is escaped as $${...} on purpose. Docker
+    # Compose interpolates ${...} in the YAML at parse time (from the host
+    # .env), so a plain ${TARGETS} would be replaced by an empty string
+    # before the shell ever sees it — the loop would then target nothing
+    # (2026-12-20 incident). $$ tells Compose to emit a literal $, so the
+    # script expands these from the container's own environment (set above)
+    # and from its local variables.
+    command: |
+      sh -c '
+        set -u
+        # Point DNS at Tailscale MagicDNS so lookups follow the tailnet.
+        printf "nameserver %s\n" "$${MOT_TRAFFIC_DNS:-100.100.100.100}" > /etc/resolv.conf
+
+        if [ "$${MOT_TRAFFIC_ENABLED:-true}" != "true" ]; then
+          echo "traffic generation disabled (MOT_TRAFFIC_ENABLED=$${MOT_TRAFFIC_ENABLED})"
+          exec tail -f /dev/null
+        fi
+
+        INTERVAL="$${MOT_TRAFFIC_INTERVAL:-30}"
+        # Normalize the target list: split on commas/semicolons, drop blanks.
+        TARGETS="$(printf "%s" "$${MOT_TRAFFIC_TARGETS}" | tr ",;" " \t" | tr -s " \t" "\n" | sed "/^$/d")"
+        if [ -z "$${TARGETS}" ]; then
+          echo "MOT_TRAFFIC_TARGETS is empty — nothing to generate"
+          exec tail -f /dev/null
+        fi
+
+        echo "generating traffic to: $(echo $${TARGETS} | tr "\n" " ") every $${INTERVAL}s"
+        while :; do
+          for domain in $${TARGETS}; do
+            wget -q -O /dev/null --timeout 10 --no-check-certificate "https://$${domain}/" 2>/dev/null || true
+            sleep "$${INTERVAL}"
+          done
+        done
+      '
 
 volumes:
   test-client-state:
