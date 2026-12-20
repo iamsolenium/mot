@@ -2,16 +2,19 @@
 # MoT exit node (mot-exit). Used to verify that MoT records and can filter
 # the traffic of a real client.
 #
-# Needs a second auth key (Tailadmin -> Settings -> Keys) because Tailscale
-# auth keys are one-use. Put it in .env as TS_CLIENT_KEY, then:
+# This rig is configured entirely here — it does NOT read the project .env.
+# The traffic targets, the delay between attempts and the on/off switch are
+# set literally in the traffic-gen service below (edit this file to change
+# them). The only secret is the test-client's Tailscale auth key, which lives
+# in a separate gitignored .env.client file (Tailadmin -> Settings -> Keys)
+# and is injected via env_file. Then start the rig with:
 #
 #   docker compose -f docker-compose.client.yml up -d
 #
-# A traffic-gen sidecar then generates continuous fake traffic toward the
-# domains listed in MOT_TRAFFIC_TARGETS, so MoT has a steady stream of
-# connections to record, attribute and filter. Configure the targets, the
-# delay between attempts and the on/off switch in .env (see MOT_TRAFFIC_*).
-# Watch the flows in the MoT UI (/api/machines) for the test-client machine.
+# A traffic-gen sidecar generates continuous fake traffic toward the domains
+# listed in MOT_TRAFFIC_TARGETS, so MoT has a steady stream of connections to
+# record, attribute and filter. Watch the flows in the MoT UI (/api/machines)
+# for the test-client machine.
 
 name: mot-test
 
@@ -19,8 +22,13 @@ services:
   test-client:
     image: tailscale/tailscale:latest
     hostname: test-client
+    # Injects TS_AUTHKEY (this rig's Tailscale auth key) from a separate
+    # gitignored file, so the secret never lives in the compose file or the
+    # shared project .env. Create .env.client with a single line:
+    #   TS_AUTHKEY=tskey-auth-...
+    env_file:
+      - .env.client
     environment:
-      TS_AUTHKEY: ${TS_CLIENT_KEY:?set TS_CLIENT_KEY in .env}
       TS_STATE_DIR: /var/lib/tailscale
       TS_USERSPACE: "false"
       # Route through the MoT exit node once it is approved in Tailadmin.
@@ -55,15 +63,17 @@ services:
     image: alpine:latest
     network_mode: service:test-client
     environment:
-      # Comma-separated list of domains to hit, e.g. "example.com,google.com".
-      MOT_TRAFFIC_TARGETS: ${MOT_TRAFFIC_TARGETS:-example.com}
+      # Comma-separated list of domains to hit. A mix of IANA-reserved example
+      # domains (safe, stable) and well-known public sites, so MoT records
+      # varied traffic. Edit this list here to change the targets.
+      MOT_TRAFFIC_TARGETS: example.com,example.org,example.net,google.com,cloudflare.com,wikipedia.org,httpbin.org
       # Seconds to wait between two connection attempts.
-      MOT_TRAFFIC_INTERVAL: ${MOT_TRAFFIC_INTERVAL:-30}
+      MOT_TRAFFIC_INTERVAL: 30
       # Set to "false" to keep the container alive without generating traffic.
-      MOT_TRAFFIC_ENABLED: ${MOT_TRAFFIC_ENABLED:-true}
-      # DNS server used for lookups. Defaults to Tailscale MagicDNS, which is
-      # reachable because this container shares test-client's network namespace.
-      MOT_TRAFFIC_DNS: ${MOT_TRAFFIC_DNS:-100.100.100.100}
+      MOT_TRAFFIC_ENABLED: true
+      # DNS server used for lookups. Tailscale MagicDNS is reachable because
+      # this container shares test-client's network namespace.
+      MOT_TRAFFIC_DNS: 100.100.100.100
     depends_on:
       - test-client
     restart: unless-stopped

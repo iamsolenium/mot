@@ -18,7 +18,8 @@
 #                                # and verify exit-node traffic is recorded
 #
 # Requires a .env file with TS_AUTHKEY set (see .env.example).
-# --client also needs TS_CLIENT_KEY (a second, fresh auth key).
+# --client also needs a .env.client file with TS_AUTHKEY set (a second,
+# fresh auth key for the test-client device).
 
 set -euo pipefail
 
@@ -155,9 +156,14 @@ fi
 step "6. Exit-node client test (--client)"
 # ---------------------------------------------------------------------------
 if [ "$CLIENT" = "1" ]; then
-  CLIENT_KEY="$(sed -n 's/^TS_CLIENT_KEY=//p' .env)"
+  # The client rig reads its key from .env.client (injected via env_file),
+  # not from the project .env.
+  CLIENT_KEY=""
+  if [ -f .env.client ]; then
+    CLIENT_KEY="$(sed -n 's/^TS_AUTHKEY=//p' .env.client)"
+  fi
   if [ -z "$CLIENT_KEY" ]; then
-    fail "TS_CLIENT_KEY not set in .env (generate a fresh auth key in Tailadmin)"
+    fail "TS_AUTHKEY not set in .env.client (generate a fresh auth key in Tailadmin)"
   else
     # Start the second tailnet machine.
     if docker compose -f docker-compose.client.yml up -d; then
